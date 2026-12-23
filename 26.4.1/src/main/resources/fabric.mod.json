@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "literec",
+  "version": "${version}",
+  "name": "LiteRec-v1",
+  "description": "Lightweight 4K video, in-game audio, and screenshot recorder with off-heap buffering and hardware auto-tuning.",
+  "authors": [
+    "Eterna"
+  ],
+  "contact": {
+    "homepage": "https://github.com/LowEndLiteMods/minecraft-performance-mods",
+    "sources": "https://github.com/LowEndLiteMods/minecraft-performance-mods"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.eterna.literec.bootstrap.LiteRecBootstrap"
+    ]
+  },
+  "mixins": [
+    "literec.mc2641.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": ">=26.4 <26.5",
+    "java": ">=25"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.eterna.literec.mc2641.mixin",
+  "plugin": "com.eterna.literec.bootstrap.VariantMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ClientStopMixin",
+    "ClientTickMixin",
+    "GameRendererMixin",
+    "KeyboardMixin",
+    "MouseMixin",
+    "ScreenMixin",
+    "SourceMixin",
+    "StaticSoundMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
