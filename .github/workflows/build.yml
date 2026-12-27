@@ -1,0 +1,29 @@
+name: Build LiteRec-v2 (all 18 versions)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: [1.16.5, 1.17.1, 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.2, 1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.11, 26.1.2, 26.2, 26.3, 26.4.1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.4'
+      - name: Build ${{ matrix.mc }}
+        run: gradle -p "${{ matrix.mc }}" --no-daemon build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiteRec-v2-${{ matrix.mc }}
+          path: ${{ matrix.mc }}/build/libs/LiteRec-v2.jar

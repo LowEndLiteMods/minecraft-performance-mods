@@ -1,0 +1,277 @@
+package com.eterna.literec.mc2641;
+
+import com.eterna.literec.api.PlatformBridge;
+import com.eterna.literec.core.system.OsFileOpener;
+import com.eterna.literec.mc2641.capture.AsyncPboCapturer;
+import com.eterna.literec.mc2641.capture.OpenAlAudioCapturer;
+import com.eterna.literec.mc2641.gui.RecordingHudOverlay;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import com.mojang.blaze3d.platform.Monitor;
+import org.lwjgl.opengl.GL11;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+public class Fabric1201PlatformBridge implements PlatformBridge {
+    private static final Logger LOGGER = LoggerFactory.getLogger("LiteRec-v2");
+    private static final int MAX_SAVED_FILE_ENTRIES = 128;
+    private static final long MONITOR_CACHE_TTL_NS = 5_000_000_000L;
+
+    private final AsyncPboCapturer pboCapturer = new AsyncPboCapturer();
+    private final OpenAlAudioCapturer audioCapturer = new OpenAlAudioCapturer();
+    private final Map<Integer, Path> savedFilesById = new ConcurrentHashMap<>();
+    private final AtomicInteger nextFileId = new AtomicInteger(1);
+
+    private String cachedGpuVendor = "";
+    private String cachedGpuRenderer = "";
+    private int cachedMonitorW = 1920;
+    private int cachedMonitorH = 1080;
+    private long monitorCacheExpireNs = 0L;
+
+    public AsyncPboCapturer getPboCapturer() {
+        return pboCapturer;
+    }
+
+    public OpenAlAudioCapturer getAudioCapturer() {
+        return audioCapturer;
+    }
+
+    public boolean handleClientClickCommand(String commandValue) {
+        if (commandValue == null) return false;
+        if (commandValue.startsWith("/literec_open ")) {
+            try {
+                int id = Integer.parseInt(commandValue.substring("/literec_open ".length()).trim());
+                Path file = savedFilesById.get(id);
+                if (file != null) {
+                    OsFileOpener.openFile(file);
+                }
+                return true;
+            } catch (NumberFormatException ignored) {
+            }
+        } else if (commandValue.startsWith("/literec_folder ")) {
+            try {
+                int id = Integer.parseInt(commandValue.substring("/literec_folder ".length()).trim());
+                Path file = savedFilesById.get(id);
+                if (file != null) {
+                    OsFileOpener.openFolderAndSelect(file);
+                }
+                return true;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return false;
+    }
+
+    public Path getSavedFileById(int id) {
+        return savedFilesById.get(id);
+    }
+
+    private void refreshMonitorCacheIfNeeded() {
+        long now = System.nanoTime();
+        if (now < monitorCacheExpireNs && cachedMonitorW > 0 && cachedMonitorH > 0) {
+            return;
+        }
+        monitorCacheExpireNs = now + MONITOR_CACHE_TTL_NS;
+        Minecraft client = Minecraft.getInstance();
+        try {
+            if (client.getWindow() != null) {
+                Monitor monitor = client.getWindow().findBestMonitor();
+                if (monitor != null) {
+                    int mw = (monitor.currentMode() != null && monitor.currentMode().getWidth() > 0) ? monitor.currentMode().getWidth() : monitor.w();
+                    int mh = (monitor.currentMode() != null && monitor.currentMode().getHeight() > 0) ? monitor.currentMode().getHeight() : monitor.h();
+                    if (mw > 0 && mh > 0) { cachedMonitorW = mw; cachedMonitorH = mh; return; }
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (client.getWindow() != null) {
+            cachedMonitorW = Math.max(1, client.getWindow().getWidth());
+            cachedMonitorH = Math.max(1, client.getWindow().getHeight());
+        }
+    }
+
+    @Override
+    public Path getGameDir() {
+        return FabricLoader.getInstance().getGameDir();
+    }
+
+    @Override
+    public Path getConfigDir() {
+        return FabricLoader.getInstance().getConfigDir();
+    }
+
+    @Override
+    public int getMonitorMaxWidth() {
+        refreshMonitorCacheIfNeeded();
+        return cachedMonitorW;
+    }
+
+    @Override
+    public int getMonitorMaxHeight() {
+        refreshMonitorCacheIfNeeded();
+        return cachedMonitorH;
+    }
+
+    @Override
+    public int getFramebufferWidth() {
+        Minecraft client = Minecraft.getInstance();
+        return client.getWindow() != null ? client.getWindow().getWidth() : 1920;
+    }
+
+    @Override
+    public int getFramebufferHeight() {
+        Minecraft client = Minecraft.getInstance();
+        return client.getWindow() != null ? client.getWindow().getHeight() : 1080;
+    }
+
+    @Override
+    public String getGpuVendor() {
+        if (cachedGpuVendor.isEmpty()) {
+            try {
+                String v = GL11.glGetString(GL11.GL_VENDOR);
+                if (v != null) cachedGpuVendor = v;
+            } catch (Throwable ignored) {
+            }
+        }
+        return cachedGpuVendor;
+    }
+
+    @Override
+    public String getGpuRenderer() {
+        if (cachedGpuRenderer.isEmpty()) {
+            try {
+                String r = GL11.glGetString(GL11.GL_RENDERER);
+                if (r != null) cachedGpuRenderer = r;
+            } catch (Throwable ignored) {
+            }
+        }
+        return cachedGpuRenderer;
+    }
+
+    @Override
+    public int getCurrentClientFps() {
+        return Minecraft.getInstance().getFps();
+    }
+
+    @Override
+    public boolean isCursorUnlockedInGame() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.getWindow() == null) return false;
+        return !client.mouseHandler.isMouseGrabbed();
+    }
+
+    @Override
+    public double getMouseXScaled() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.getWindow() == null) return 0;
+        return client.mouseHandler.getScaledXPos(client.getWindow());
+    }
+
+    @Override
+    public double getMouseYScaled() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.getWindow() == null) return 0;
+        return client.mouseHandler.getScaledYPos(client.getWindow());
+    }
+
+    @Override
+    public boolean prepareCapture(int width, int height) {
+        return pboCapturer.prepare(width, height);
+    }
+
+    @Override
+    public boolean queueFrame(long index) {
+        return pboCapturer.queueFrame(Minecraft.getInstance(), index);
+    }
+
+    @Override
+    public long collectFrame(ByteBuffer target) {
+        return pboCapturer.collectFrame(target);
+    }
+
+    @Override
+    public void discardPendingFrames() {
+        pboCapturer.discardPending();
+    }
+
+    @Override
+    public int drainAudioPcm(byte[] outBuffer) {
+        return audioCapturer.drain(outBuffer);
+    }
+
+    @Override
+    public void captureScreenshotNow(int targetWidth, int targetHeight, Path outputFile, Runnable onSaved, Consumer<String> onError) {
+        pboCapturer.captureScreenshotNow(Minecraft.getInstance(), targetWidth, targetHeight, outputFile, onSaved, onError);
+    }
+
+    @Override
+    public void notifyFileSaved(Path file, boolean isVideo) {
+        int id = nextFileId.getAndIncrement();
+        savedFilesById.put(id, file);
+        int oldestToRemove = id - MAX_SAVED_FILE_ENTRIES;
+        if (oldestToRemove > 0) {
+            savedFilesById.remove(oldestToRemove);
+        }
+        Minecraft client = Minecraft.getInstance();
+        client.execute(() -> {
+            if (client.player != null) {
+                String key = isVideo ? "literec.notify.video_saved" : "literec.notify.screenshot_saved";
+                MutableComponent msg = Component.translatable(key, file.getFileName().toString())
+                        .withStyle(ChatFormatting.GRAY)
+                        .append(Component.literal(" "))
+                        .append(Component.translatable("literec.notify.open_file")
+                                .withStyle(style -> style
+                                        .withColor(ChatFormatting.GREEN)
+                                        .withBold(true)
+                                        .withClickEvent(new ClickEvent.RunCommand("/literec_open " + id))
+                                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(file.toString())))))
+                        .append(Component.literal(" "))
+                        .append(Component.translatable("literec.notify.open_folder")
+                                .withStyle(style -> style
+                                        .withColor(ChatFormatting.AQUA)
+                                        .withBold(true)
+                                        .withClickEvent(new ClickEvent.RunCommand("/literec_folder " + id))
+                                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(file.getParent().toString())))));
+                client.player.sendSystemMessage(msg);
+            } else {
+                RecordingHudOverlay.showSavedToast(file, isVideo);
+            }
+        });
+    }
+
+    @Override
+    public void notifyError(String message) {
+        LOGGER.error("[LiteRec] {}", message);
+        Minecraft client = Minecraft.getInstance();
+        client.execute(() -> {
+            if (client.player != null) {
+                client.player.sendSystemMessage(
+                        Component.translatable("literec.notify.error", message).withStyle(ChatFormatting.RED)
+                );
+            } else {
+                RecordingHudOverlay.showErrorToast(message);
+            }
+        });
+    }
+
+    @Override
+    public void logInfo(String message) {
+        LOGGER.info(message);
+    }
+
+    @Override
+    public void logError(String message, Throwable error) {
+        LOGGER.error(message, error);
+    }
+}
